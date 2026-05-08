@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="mr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🚨 स्मार्ट चोर अलार्म</title>
+<style>
+  body { font-family: system-ui, sans-serif; text-align: center; background: #0a0a0a; color: #fff; margin: 0; padding: 20px; }
+  #status { font-size: 1.2rem; margin: 20px 0; padding: 15px; border-radius: 12px; background: #1a1a1a; border: 2px solid #333; }
+  .video-container { position: relative; display: inline-block; width: 320px; height: 240px; border-radius: 12px; overflow: hidden; border: 3px solid #444; }
+  video, canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+  button { font-size: 1.1rem; padding: 14px 28px; margin: 10px; border: none; border-radius: 12px; cursor: pointer; font-weight: 600; }
+  #armBtn { background: #22c55e; color: #000; }
+  #stopBtn { background: #ef4444; color: #fff; }
+  .alarm { animation: flash 0.2s infinite alternate; }
+  @keyframes flash { from { background: #ef4444; } to { background: #7f1d1d; } }
+</style>
+</head>
+<body>
+  <h1>🚨 स्मार्ट चोर अलार्म (Sound + Motion)</h1>
+  
+  <div class="video-container">
+    <video id="video" autoplay playsinline></video>
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <div id="status">कॅमेरा आणि मायक्रोफोन सुरू करा</div>
+  
+  <button id="armBtn">अलार्म सुरू करा</button>
+  <button id="stopBtn" disabled>अलार्म बंद करा</button>
+
+<script>
+let video = document.getElementById('video');
+let canvas = document.getElementById('canvas');
+let ctx = canvas.getContext('2d', { willReadFrequently: true });
+let isArmed = false, isAlarming = false, lastFrameData;
+let audioCtx, micStream, analyser, sirenOsc;
+
+// १. मोशन डिटेक्शन लॉजिक
+async function startSystem() {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: { width: 320, height: 240 } });
+        video.srcObject = stream;
+        micStream = stream;
+        
+        // ऑडिओ सेटअप
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        source.connect(analyser);
+
+        isArmed = true;
+        armBtn.disabled = true;
+        stopBtn.disabled = false;
+        statusEl.textContent = "🟢 पाळत सुरू आहे...";
+        detectMotion();
+    } catch (err) {
+        statusEl.textContent = "❌ परवानगी नाकारली!";
+    }
+}
+
+function detectMotion() {
+    if (!isArmed) return;
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const currentFrame = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    
+    if (lastFrameData) {
+        let diff = 0;
+        for (let i = 0; i < currentFrame.data.length; i += 4) {
+            // पिक्सेल मधील फरक मोजणे (RGB)
+            let rDiff = Math.abs(currentFrame.data[i] - lastFrameData.data[i]);
+            let gDiff = Math.abs(currentFrame.data[i+1] - lastFrameData.data[i+1]);
+            let bDiff = Math.abs(currentFrame.data[i+2] - lastFrameData.data[i+2]);
+            if (rDiff + gDiff + bDiff > 100) diff++;
+        }
+        
+        // जर १०% पेक्षा जास्त स्क्रीन बदलली तर अलार्म!
+        if (diff > (canvas.width * canvas.height * 0.1) && !isAlarming) {
+            triggerAlarm("मोशन (हालचाल) सापडली!");
+        }
+    }
+    
+    lastFrameData = currentFrame;
+    requestAnimationFrame(detectMotion);
+}
+
+// २. अलार्म ट्रिगर
+function triggerAlarm(msg) {
+    isAlarming = true;
+    document.body.classList.add('alarm');
+    statusEl.textContent = "🚨 " + msg;
+    playSiren();
+    speak("सावधान! चोर पकडला गेला आहे!");
+}
+
+// आधीचे सायरन आणि स्पीच फंक्शन तसेच ठेवा...
+function playSiren() {
+    if(!audioCtx) return;
+    sirenOsc = audioCtx.createOscillator();
+    let gain = audioCtx.createGain();
+    sirenOsc.type = 'sawtooth';
+    sirenOsc.connect(gain);
+    gain.connect(audioCtx.destination);
+    sirenOsc.start();
+    let up = true;
+    setInterval(() => {
+        if(!isAlarming) { sirenOsc.stop(); return; }
+        sirenOsc.frequency.value = up ? 1000 : 500;
+        up = !up;
+    }, 400);
+}
+
+function speak(txt) {
+    const msg = new SpeechSynthesisUtterance(txt);
+    msg.lang = 'mr-IN';
+    window.speechSynthesis.speak(msg);
+}
+
+const statusEl = document.getElementById('status');
+const armBtn = document.getElementById('armBtn');
+const stopBtn = document.getElementById('stopBtn');
+
+armBtn.onclick = startSystem;
+stopBtn.onclick = () => location.reload(); // सोप्या पद्धतीने रिसेट करण्यासाठी
+</script>
+</body>
+</html>
